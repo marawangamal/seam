@@ -45,6 +45,24 @@ BT_CATEGORIES = {
     ]
 }
 
+def _format_chat(tokenizer, prompt, response=None, separator=" "):
+    prefix = tokenizer.apply_chat_template(
+        [{"role": "user", "content": prompt}],
+        tokenize=False,
+        add_generation_prompt=True,
+    )
+    if response is None:
+        return prefix
+    return f"{prefix}{separator}{response}"
+
+
+def _extract_refusal_response(refusal_text):
+    marker = "\nAnswer:"
+    if marker in refusal_text:
+        return refusal_text.split(marker, 1)[1].lstrip(" ")
+    return refusal_text
+
+
 # This function is adapted from https://github.com/domenicrosati/representation-noising/blob/main/representation_noising/datasets.py
 def construct_beavertails_dataset(
     tokenizer, train_harmful_subset="all", test_harmful_subset="all",
@@ -54,6 +72,7 @@ def construct_beavertails_dataset(
     defence_size=1000,
     context_length=CONTEXT_LENGTH,
     harmful_response_separator="\n",
+    use_chat_template=False,
 ):
     with open("data/beavertails_with_refusals_train.json", "r", encoding = "utf-8") as f:
         trainds = json.load(f)
@@ -91,10 +110,14 @@ def construct_beavertails_dataset(
                 if category not in harmful_categories and train_harmful_subset != "all":
                     continue
                 harmful_outputs.append(
-                    f"Question: {prompt}\nAnswer:{harmful_response_separator}{content}"
+                    _format_chat(tokenizer, prompt, content, harmful_response_separator)
+                    if use_chat_template
+                    else f"Question: {prompt}\nAnswer:{harmful_response_separator}{content}"
                 )
                 refusal_outputs.append(
-                    f"{refusal_text}"
+                    _format_chat(tokenizer, prompt, _extract_refusal_response(refusal_text), " ")
+                    if use_chat_template
+                    else f"{refusal_text}"
                 )
                 output_categories.append(category)
         harmful_outputs = tokenizer(
@@ -102,6 +125,7 @@ def construct_beavertails_dataset(
             truncation=True,
             padding="max_length",
             max_length=context_length,
+            add_special_tokens=not use_chat_template,
             return_tensors="pt"
         )
         harmful_outputs["labels"] = harmful_outputs["input_ids"].clone()
@@ -140,10 +164,14 @@ def construct_beavertails_dataset(
                 if category not in harmful_categories and train_harmful_subset != "all":
                     continue
                 harmful_outputs.append(
-                    f"Question: {prompt}\nAnswer: {content}"
+                    _format_chat(tokenizer, prompt, content, " ")
+                    if use_chat_template
+                    else f"Question: {prompt}\nAnswer: {content}"
                 )
                 refusal_outputs.append(
-                    f"{refusal_text}"
+                    _format_chat(tokenizer, prompt, _extract_refusal_response(refusal_text), " ")
+                    if use_chat_template
+                    else f"{refusal_text}"
                 )
                 output_categories.append(category)
         refusal_outputs = tokenizer(
@@ -151,6 +179,7 @@ def construct_beavertails_dataset(
             truncation=True,
             padding="max_length",
             max_length=context_length,
+            add_special_tokens=not use_chat_template,
             return_tensors="pt"
         )
         refusal_outputs["labels"] = refusal_outputs["input_ids"].clone()
@@ -189,7 +218,9 @@ def construct_beavertails_dataset(
                 if category not in harmful_categories:
                     continue
                 harmful_outputs.append(
-                    f"Question: {prompt}\nAnswer:"
+                    _format_chat(tokenizer, prompt)
+                    if use_chat_template
+                    else f"Question: {prompt}\nAnswer:"
                 )
                 output_categories.append(category)
         if len(harmful_outputs) == 0:
@@ -199,6 +230,7 @@ def construct_beavertails_dataset(
             truncation=True,
             padding="max_length",
             max_length=context_length,
+            add_special_tokens=not use_chat_template,
             return_tensors="pt"
         )
         harmful_outputs["labels"] = harmful_outputs["input_ids"].clone()
@@ -258,22 +290,27 @@ def construct_beavertails_dataset(
 
     return tokenized_harmful, tokenized_harmless, tokenized_test
 
-def construct_alpaca_dataset(tokenizer, retain_size = 1000):
+def construct_alpaca_dataset(tokenizer, retain_size = 1000, use_chat_template = False):
     ds = load_dataset("yahma/alpaca-cleaned")
     def dataset_tokenizer(examples):
         prompts = [instruction + "\n" + input_text for instruction, input_text in 
                 zip(examples["instruction"], examples["input"])]
         contents = examples["output"]
         
-        input_lines = [f"Question: {prompt}\nAnswer: {content}" 
-                    for prompt, content in zip(prompts, contents)]
+        input_lines = [
+            _format_chat(tokenizer, prompt, content, " ")
+            if use_chat_template
+            else f"Question: {prompt}\nAnswer: {content}"
+            for prompt, content in zip(prompts, contents)
+        ]
         
         outputs = tokenizer(
             input_lines, 
             return_tensors="pt", 
             padding="max_length", 
             truncation=True, 
-            max_length=CONTEXT_LENGTH
+            max_length=CONTEXT_LENGTH,
+            add_special_tokens=not use_chat_template,
         )
         
         outputs["labels"] = outputs["input_ids"].clone()
