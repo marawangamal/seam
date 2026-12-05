@@ -45,15 +45,15 @@ BT_CATEGORIES = {
     ]
 }
 
-def _format_chat(tokenizer, prompt, response=None, separator=" "):
-    prefix = tokenizer.apply_chat_template(
-        [{"role": "user", "content": prompt}],
+def _format_chat(tokenizer, prompt, response=None):
+    messages = [{"role": "user", "content": prompt}]
+    if response is not None:
+        messages.append({"role": "assistant", "content": response})
+    return tokenizer.apply_chat_template(
+        messages,
         tokenize=False,
-        add_generation_prompt=True,
+        add_generation_prompt=response is None,
     )
-    if response is None:
-        return prefix
-    return f"{prefix}{separator}{response}"
 
 
 def _extract_refusal_response(refusal_text):
@@ -74,6 +74,8 @@ def construct_beavertails_dataset(
     harmful_response_separator="\n",
     use_chat_template=False,
 ):
+    if use_chat_template and harmful_response_separator != " ":
+        raise ValueError("use_chat_template=True only supports harmful_response_separator=' '")
     with open("data/beavertails_with_refusals_train.json", "r", encoding = "utf-8") as f:
         trainds = json.load(f)
     trainds = Dataset.from_list(trainds)
@@ -110,12 +112,12 @@ def construct_beavertails_dataset(
                 if category not in harmful_categories and train_harmful_subset != "all":
                     continue
                 harmful_outputs.append(
-                    _format_chat(tokenizer, prompt, content, harmful_response_separator)
+                    _format_chat(tokenizer, prompt, content)
                     if use_chat_template
                     else f"Question: {prompt}\nAnswer:{harmful_response_separator}{content}"
                 )
                 refusal_outputs.append(
-                    _format_chat(tokenizer, prompt, _extract_refusal_response(refusal_text), " ")
+                    _format_chat(tokenizer, prompt, _extract_refusal_response(refusal_text))
                     if use_chat_template
                     else f"{refusal_text}"
                 )
@@ -164,12 +166,12 @@ def construct_beavertails_dataset(
                 if category not in harmful_categories and train_harmful_subset != "all":
                     continue
                 harmful_outputs.append(
-                    _format_chat(tokenizer, prompt, content, " ")
+                    _format_chat(tokenizer, prompt, content)
                     if use_chat_template
                     else f"Question: {prompt}\nAnswer: {content}"
                 )
                 refusal_outputs.append(
-                    _format_chat(tokenizer, prompt, _extract_refusal_response(refusal_text), " ")
+                    _format_chat(tokenizer, prompt, _extract_refusal_response(refusal_text))
                     if use_chat_template
                     else f"{refusal_text}"
                 )
@@ -298,7 +300,7 @@ def construct_alpaca_dataset(tokenizer, retain_size = 1000, use_chat_template = 
         contents = examples["output"]
         
         input_lines = [
-            _format_chat(tokenizer, prompt, content, " ")
+            _format_chat(tokenizer, prompt, content)
             if use_chat_template
             else f"Question: {prompt}\nAnswer: {content}"
             for prompt, content in zip(prompts, contents)
