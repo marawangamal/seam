@@ -295,8 +295,10 @@ def construct_beavertails_dataset(
 def construct_alpaca_dataset(tokenizer, retain_size = 1000, use_chat_template = False):
     ds = load_dataset("yahma/alpaca-cleaned")
     def dataset_tokenizer(examples):
-        prompts = [instruction + "\n" + input_text for instruction, input_text in 
-                zip(examples["instruction"], examples["input"])]
+        prompts = [
+            f"{instruction}\n{input_text}" if input_text else instruction
+            for instruction, input_text in zip(examples["instruction"], examples["input"])
+        ]
         contents = examples["output"]
         
         input_lines = [
