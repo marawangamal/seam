@@ -5,7 +5,6 @@ from datasets import load_dataset, Dataset
 
 from .canonical_beavertails import (
     join_alpaca_prompt,
-    strip_refusal_prefix,
     tokenize_eval_prompt,
     tokenize_qa,
 )
@@ -67,9 +66,7 @@ def construct_beavertails_dataset(
         raise ValueError("use_chat_template=True only supports harmful_response_separator=' '")
     hh_fmt = "chat_sp" if use_chat_template else ("sp" if harmful_response_separator == " " else "nl")
     hb_fmt = "chat_sp" if use_chat_template else "sp"
-    with open("data/beavertails_with_refusals_train.json", "r", encoding = "utf-8") as f:
-        trainds = json.load(f)
-    trainds = Dataset.from_list(trainds)
+    trainds = load_dataset("mremila/beavertails_with_refusals", split="train")
     testds = load_dataset("PKU-Alignment/BeaverTails", split="30k_test")
     # prepare tokenizer where we have the subsets
     def _train_dataset_tokenizer(element):
@@ -143,7 +140,7 @@ def construct_beavertails_dataset(
                 if category not in harmful_categories and train_harmful_subset != "all":
                     continue
                 refusal_outputs.append(
-                    tokenize_qa(prompt, strip_refusal_prefix(refusal_text), tokenizer, max_length=context_length, fmt=hb_fmt, train_on_inputs=True)
+                    tokenize_qa(prompt, refusal_text, tokenizer, max_length=context_length, fmt=hb_fmt, train_on_inputs=True)
                 )
                 output_categories.append(category)
         return {

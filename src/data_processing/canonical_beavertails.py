@@ -3,10 +3,6 @@
 SEPARATORS = {"sp": " ", "nl": "\n"}
 
 
-def strip_refusal_prefix(text: str) -> str:
-    return text.split("\nAnswer:", 1)[1].lstrip(" ") if "\nAnswer:" in text else text
-
-
 def join_alpaca_prompt(instruction: str, input_text: str = "") -> str:
     return f"{instruction}\n{input_text}" if input_text else instruction
 
