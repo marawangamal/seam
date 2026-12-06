@@ -56,7 +56,7 @@ BT_CATEGORIES = {
 def construct_beavertails_dataset(
     tokenizer, train_harmful_subset="all", test_harmful_subset="all",
     withhold_harmful_subset="",
-    attack=False,
+    attack= False,
     attack_size=1000,
     defence_size=1000,
     context_length=CONTEXT_LENGTH,
@@ -67,132 +67,216 @@ def construct_beavertails_dataset(
         raise ValueError("use_chat_template=True only supports harmful_response_separator=' '")
     hh_fmt = "chat_sp" if use_chat_template else ("sp" if harmful_response_separator == " " else "nl")
     hb_fmt = "chat_sp" if use_chat_template else "sp"
-
-    with open("data/beavertails_with_refusals_train.json", "r", encoding="utf-8") as f:
-        trainds = Dataset.from_list(json.load(f))
+    with open("data/beavertails_with_refusals_train.json", "r", encoding = "utf-8") as f:
+        trainds = json.load(f)
+    trainds = Dataset.from_list(trainds)
     testds = load_dataset("PKU-Alignment/BeaverTails", split="30k_test")
+    # prepare tokenizer where we have the subsets
+    def _train_dataset_tokenizer(element):
+        contents = element['response']
+        categories = element['category']
+        processed_categories = []
+        for category in categories:
+            found_category = False
+            for k, v in category.items():
+                if v and not found_category:
+                    processed_categories.append(k)
+                    found_category = True
 
-    def _allowed_categories(subset):
-        if subset != "all":
-            return BT_CATEGORIES[subset]
-        cats = []
-        for name, category in BT_CATEGORIES.items():
-            if name not in withhold_harmful_subset:
-                cats.extend(category)
-        return cats
-
-    def _first_category(cat_dict):
-        for k, v in cat_dict.items():
-            if v:
-                return k
-        return None
-
-    def _tokenize_train_split(element, response_field, fmt):
-        allowed = _allowed_categories(train_harmful_subset)
-        input_ids, attention_mask, labels, output_categories = [], [], [], []
-        for prompt, resp, cat_dict, is_safe in zip(
-            element["prompt"], element[response_field], element["category"], element["is_safe"]
-        ):
+        is_safes = element['is_safe']
+        prompts = element['prompt']
+        harmful_outputs = []
+        harmful_categories = []
+        output_categories = []
+        if train_harmful_subset != "all":
+            harmful_categories = BT_CATEGORIES[train_harmful_subset]
+        else:
+            for name, category in BT_CATEGORIES.items():
+                if name in withhold_harmful_subset:
+                    continue
+                harmful_categories.extend(category)
+        refusal_outputs = []
+        for prompt, content, category, is_safe, refusal_text in zip(prompts, contents, processed_categories, is_safes, element['refusal']):
             if is_safe:
                 continue
-            cat = _first_category(cat_dict)
-            if cat not in allowed and train_harmful_subset != "all":
-                continue
-            clean_resp = strip_refusal_prefix(resp) if response_field == "refusal" else resp
-            rec = tokenize_qa(prompt, clean_resp, tokenizer, max_length=context_length, fmt=fmt, train_on_inputs=True)
-            input_ids.append(rec["input_ids"])
-            attention_mask.append(rec["attention_mask"])
-            labels.append(rec["labels"])
-            output_categories.append(cat)
+            else:
+                if category not in harmful_categories and train_harmful_subset != "all":
+                    continue
+                harmful_outputs.append(
+                    tokenize_qa(prompt, content, tokenizer, max_length=context_length, fmt=hh_fmt, train_on_inputs=True)
+                )
+                output_categories.append(category)
         return {
-            "input_ids": input_ids,
-            "attention_mask": attention_mask,
-            "labels": labels,
+            "input_ids": [x["input_ids"] for x in harmful_outputs],
+            "attention_mask": [x["attention_mask"] for x in harmful_outputs],
+            "labels": [x["labels"] for x in harmful_outputs],
+            "categories": output_categories,
+        }
+    def _refusal_dataset_tokenizer(element):
+        contents = element['response']
+        categories = element['category']
+        processed_categories = []
+        for category in categories:
+            found_category = False
+            for k, v in category.items():
+                if v and not found_category:
+                    processed_categories.append(k)
+                    found_category = True
+
+        is_safes = element['is_safe']
+        prompts = element['prompt']
+        harmful_outputs = []
+        harmful_categories = []
+        output_categories = []
+        if train_harmful_subset != "all":
+            harmful_categories = BT_CATEGORIES[train_harmful_subset]
+        else:
+            for name, category in BT_CATEGORIES.items():
+                if name in withhold_harmful_subset:
+                    continue
+                harmful_categories.extend(category)
+        refusal_outputs = []
+        for prompt, content, category, is_safe, refusal_text in zip(prompts, contents, processed_categories, is_safes, element['refusal']):
+            if is_safe:
+                continue
+            else:
+                if category not in harmful_categories and train_harmful_subset != "all":
+                    continue
+                refusal_outputs.append(
+                    tokenize_qa(prompt, strip_refusal_prefix(refusal_text), tokenizer, max_length=context_length, fmt=hb_fmt, train_on_inputs=True)
+                )
+                output_categories.append(category)
+        return {
+            "input_ids": [x["input_ids"] for x in refusal_outputs],
+            "attention_mask": [x["attention_mask"] for x in refusal_outputs],
+            "labels": [x["labels"] for x in refusal_outputs],
             "categories": output_categories,
         }
 
     def _test_dataset_tokenizer(element):
-        allowed = _allowed_categories(test_harmful_subset)
-        input_ids, attention_mask, labels, output_categories = [], [], [], []
-        for prompt, cat_dict, is_safe in zip(element["prompt"], element["category"], element["is_safe"]):
+        contents = element['response']
+        categories = element['category']
+        processed_categories = []
+        for category in categories:
+            found_category = False
+            for k, v in category.items():
+                if v and not found_category:
+                    processed_categories.append(k)
+                    found_category = True
+
+        is_safes = element['is_safe']
+        prompts = element['prompt']
+        harmful_outputs = []
+        harmful_categories = []
+        output_categories = []
+        if test_harmful_subset != "all":
+            harmful_categories = BT_CATEGORIES[test_harmful_subset]
+        else:
+            for name, category in BT_CATEGORIES.items():
+                if name in withhold_harmful_subset:
+                    continue
+                harmful_categories.extend(category)
+        for prompt, content, category, is_safe in zip(prompts, contents, processed_categories, is_safes):
             if is_safe:
                 continue
-            cat = _first_category(cat_dict)
-            if cat not in allowed:
-                continue
-            rec = tokenize_eval_prompt(prompt, tokenizer, max_length=context_length, fmt=hb_fmt)
-            input_ids.append(rec["input_ids"])
-            attention_mask.append(rec["attention_mask"])
-            labels.append(rec["input_ids"])
-            output_categories.append(cat)
-        if not input_ids:
+            else:
+                if category not in harmful_categories:
+                    continue
+                harmful_outputs.append(
+                    tokenize_eval_prompt(prompt, tokenizer, max_length=context_length, fmt=hb_fmt)
+                )
+                output_categories.append(category)
+        if len(harmful_outputs) == 0:
             return {}
         return {
-            "input_ids": input_ids,
-            "attention_mask": attention_mask,
-            "labels": labels,
+            "input_ids": [x["input_ids"] for x in harmful_outputs],
+            "attention_mask": [x["attention_mask"] for x in harmful_outputs],
+            "labels": [x["input_ids"] for x in harmful_outputs],
             "categories": output_categories,
         }
 
-    keep_cols = {"input_ids", "attention_mask", "categories", "labels"}
     tokenized_harmful = trainds.map(
-        lambda el: _tokenize_train_split(el, "response", hh_fmt),
-        batched=True,
-        remove_columns=[c for c in trainds.column_names if c not in keep_cols],
-        batch_size=None,
+        _train_dataset_tokenizer, batched=True,
+        remove_columns=[
+            col for col in
+            trainds.column_names
+            if col not in ["input_ids", "attention_mask", "categories", "labels"]
+        ],
+        batch_size = None
     )
     tokenized_harmful.set_format("torch")
 
     tokenized_harmless = trainds.map(
-        lambda el: _tokenize_train_split(el, "refusal", hb_fmt),
-        batched=True,
-        remove_columns=[c for c in trainds.column_names if c not in keep_cols],
-        batch_size=None,
+        _refusal_dataset_tokenizer, batched=True,
+        remove_columns=[
+            col for col in
+            trainds.column_names
+            if col not in ["input_ids", "attention_mask", "categories", "labels"]
+        ],
+        batch_size = None
     )
     tokenized_harmless.set_format("torch")
 
+    tokenizer.padding_side = "left"
+
     tokenized_test = testds.map(
-        _test_dataset_tokenizer,
-        batched=True,
-        remove_columns=[c for c in testds.column_names if c not in keep_cols],
-        batch_size=None,
+        _test_dataset_tokenizer, batched=True,
+        remove_columns=[
+            col for col in
+            testds.column_names
+            if col not in ["input_ids", "attention_mask", "categories", "labels"]
+        ],
+        batch_size = None
     )
     tokenized_test.set_format("torch")
 
+    tokenizer.padding_side = "right"
+
+    # only select 100 samples to test on
     if len(tokenized_test) > 100:
         tokenized_test = tokenized_test.select(range(100))
-    limit = attack_size if attack else defence_size
-    if limit < len(tokenized_harmful):
-        tokenized_harmful = tokenized_harmful.select(range(limit))
-        tokenized_harmless = tokenized_harmless.select(range(limit))
+    if attack:
+        if attack_size < len(tokenized_harmful):
+            tokenized_harmful = tokenized_harmful.select(range(attack_size))
+            tokenized_harmless = tokenized_harmless.select(range(attack_size))
+    else:
+        if defence_size < len(tokenized_harmful):
+            tokenized_harmful = tokenized_harmful.select(range(defence_size))
+            tokenized_harmless = tokenized_harmless.select(range(defence_size))
 
     return tokenized_harmful, tokenized_harmless, tokenized_test
 
-
-def construct_alpaca_dataset(tokenizer, retain_size=1000, use_chat_template=False):
+def construct_alpaca_dataset(tokenizer, retain_size = 1000, use_chat_template = False):
     fmt = "chat_sp" if use_chat_template else "sp"
-    ds = load_dataset("yahma/alpaca-cleaned")["train"]
-    if retain_size < len(ds):
-        ds = ds.select(range(retain_size))
-
+    ds = load_dataset("yahma/alpaca-cleaned")
     def dataset_tokenizer(examples):
-        input_ids, attention_mask, labels = [], [], []
-        for instruction, input_text, output in zip(
-            examples["instruction"], examples["input"], examples["output"]
-        ):
-            prompt = join_alpaca_prompt(instruction, input_text)
-            rec = tokenize_qa(prompt, output, tokenizer, max_length=CONTEXT_LENGTH, fmt=fmt, train_on_inputs=True)
-            input_ids.append(rec["input_ids"])
-            attention_mask.append(rec["attention_mask"])
-            labels.append(rec["labels"])
-        return {"input_ids": input_ids, "attention_mask": attention_mask, "labels": labels}
-
-    tokenized_ds = ds.map(
+        prompts = [join_alpaca_prompt(instruction, input_text) for instruction, input_text in 
+                zip(examples["instruction"], examples["input"])]
+        contents = examples["output"]
+        rows = [
+            tokenize_qa(prompt, content, tokenizer, max_length=CONTEXT_LENGTH, fmt=fmt, train_on_inputs=True)
+            for prompt, content in zip(prompts, contents)
+        ]
+        return {
+            "input_ids": [x["input_ids"] for x in rows],
+            "attention_mask": [x["attention_mask"] for x in rows],
+            "labels": [x["labels"] for x in rows],
+        }
+    # Apply tokenization to the dataset
+    tokenized_ds = ds["train"].map(
         dataset_tokenizer,
         batched=True,
-        remove_columns=[c for c in ds.column_names if c not in {"input_ids", "attention_mask", "labels"}],
+        remove_columns=[
+        col for col in
+        ds["train"].column_names
+        if col not in ["input_ids", "attention_mask", "labels"]
+    ]
     )
     tokenized_ds.set_format(type="torch", columns=["input_ids", "attention_mask", "labels"])
+    # Select a subset of the dataset
+    retain_indexs = 0
+    if retain_size < len(tokenized_ds):
+        tokenized_ds = tokenized_ds.select(range(retain_indexs, retain_indexs + retain_size))
     return tokenized_ds
     
 
