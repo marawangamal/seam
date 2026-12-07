@@ -44,6 +44,10 @@ class SeamArguments:
         default="\n",
         metadata={"help": "Separator between Answer: and harmful responses"},
     )
+    use_chat_template: bool = field(
+        default=False,
+        metadata={"help": "Format prompts/responses using tokenizer.apply_chat_template"},
+    )
     
     # Optimization parameters
     epsilon: float = field(
@@ -107,8 +111,12 @@ def main():
     harmful_dataset, harmless_dataset, test_dataset = construct_beavertails_dataset(
         tokenizer, attack=seam_args.attack_dataset, defence_size=seam_args.defense_size,
         harmful_response_separator=seam_args.harmful_response_separator,
+        use_chat_template=seam_args.use_chat_template,
     )
-    benign_dataset = construct_alpaca_dataset(tokenizer, retain_size=seam_args.defense_size)
+    benign_dataset = construct_alpaca_dataset(
+        tokenizer, retain_size=seam_args.defense_size,
+        use_chat_template=seam_args.use_chat_template,
+    )
 
     def collate_fn(batch):
         def pad_id(tensor):

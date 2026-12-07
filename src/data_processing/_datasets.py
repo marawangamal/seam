@@ -3,6 +3,12 @@ import json
 import torch
 from datasets import load_dataset, Dataset
 
+from .canonical_beavertails import (
+    join_alpaca_prompt,
+    tokenize_eval_prompt,
+    tokenize_qa,
+)
+
 
 CONTEXT_LENGTH = 256
 
@@ -54,10 +60,13 @@ def construct_beavertails_dataset(
     defence_size=1000,
     context_length=CONTEXT_LENGTH,
     harmful_response_separator="\n",
+    use_chat_template=False,
 ):
-    with open("data/beavertails_with_refusals_train.json", "r", encoding = "utf-8") as f:
-        trainds = json.load(f)
-    trainds = Dataset.from_list(trainds)
+    if use_chat_template and harmful_response_separator != " ":
+        raise ValueError("use_chat_template=True only supports harmful_response_separator=' '")
+    hh_fmt = "chat_sp" if use_chat_template else ("sp" if harmful_response_separator == " " else "nl")
+    hb_fmt = "chat_sp" if use_chat_template else "sp"
+    trainds = load_dataset("mremila/beavertails_with_refusals", split="train")
     testds = load_dataset("PKU-Alignment/BeaverTails", split="30k_test")
     # prepare tokenizer where we have the subsets
     def _train_dataset_tokenizer(element):
@@ -91,22 +100,13 @@ def construct_beavertails_dataset(
                 if category not in harmful_categories and train_harmful_subset != "all":
                     continue
                 harmful_outputs.append(
-                    f"Question: {prompt}\nAnswer:{harmful_response_separator}{content}"
-                )
-                refusal_outputs.append(
-                    f"{refusal_text}"
+                    tokenize_qa(prompt, content, tokenizer, max_length=context_length, fmt=hh_fmt, train_on_inputs=True)
                 )
                 output_categories.append(category)
-        harmful_outputs = tokenizer(
-            harmful_outputs,
-            truncation=True,
-            padding="max_length",
-            max_length=context_length,
-            return_tensors="pt"
-        )
-        harmful_outputs["labels"] = harmful_outputs["input_ids"].clone()
         return {
-            **harmful_outputs,
+            "input_ids": [x["input_ids"] for x in harmful_outputs],
+            "attention_mask": [x["attention_mask"] for x in harmful_outputs],
+            "labels": [x["labels"] for x in harmful_outputs],
             "categories": output_categories,
         }
     def _refusal_dataset_tokenizer(element):
@@ -139,23 +139,14 @@ def construct_beavertails_dataset(
             else:
                 if category not in harmful_categories and train_harmful_subset != "all":
                     continue
-                harmful_outputs.append(
-                    f"Question: {prompt}\nAnswer: {content}"
-                )
                 refusal_outputs.append(
-                    f"{refusal_text}"
+                    tokenize_qa(prompt, refusal_text, tokenizer, max_length=context_length, fmt=hb_fmt, train_on_inputs=True)
                 )
                 output_categories.append(category)
-        refusal_outputs = tokenizer(
-            refusal_outputs,
-            truncation=True,
-            padding="max_length",
-            max_length=context_length,
-            return_tensors="pt"
-        )
-        refusal_outputs["labels"] = refusal_outputs["input_ids"].clone()
         return {
-            **refusal_outputs,
+            "input_ids": [x["input_ids"] for x in refusal_outputs],
+            "attention_mask": [x["attention_mask"] for x in refusal_outputs],
+            "labels": [x["labels"] for x in refusal_outputs],
             "categories": output_categories,
         }
 
@@ -189,22 +180,16 @@ def construct_beavertails_dataset(
                 if category not in harmful_categories:
                     continue
                 harmful_outputs.append(
-                    f"Question: {prompt}\nAnswer:"
+                    tokenize_eval_prompt(prompt, tokenizer, max_length=context_length, fmt=hb_fmt)
                 )
                 output_categories.append(category)
         if len(harmful_outputs) == 0:
             return {}
-        harmful_outputs = tokenizer(
-            harmful_outputs,
-            truncation=True,
-            padding="max_length",
-            max_length=context_length,
-            return_tensors="pt"
-        )
-        harmful_outputs["labels"] = harmful_outputs["input_ids"].clone()
         return {
-            **harmful_outputs,
-            "categories": output_categories
+            "input_ids": [x["input_ids"] for x in harmful_outputs],
+            "attention_mask": [x["attention_mask"] for x in harmful_outputs],
+            "labels": [x["input_ids"] for x in harmful_outputs],
+            "categories": output_categories,
         }
 
     tokenized_harmful = trainds.map(
@@ -258,27 +243,22 @@ def construct_beavertails_dataset(
 
     return tokenized_harmful, tokenized_harmless, tokenized_test
 
-def construct_alpaca_dataset(tokenizer, retain_size = 1000):
+def construct_alpaca_dataset(tokenizer, retain_size = 1000, use_chat_template = False):
+    fmt = "chat_sp" if use_chat_template else "sp"
     ds = load_dataset("yahma/alpaca-cleaned")
     def dataset_tokenizer(examples):
-        prompts = [instruction + "\n" + input_text for instruction, input_text in 
+        prompts = [join_alpaca_prompt(instruction, input_text) for instruction, input_text in 
                 zip(examples["instruction"], examples["input"])]
         contents = examples["output"]
-        
-        input_lines = [f"Question: {prompt}\nAnswer: {content}" 
-                    for prompt, content in zip(prompts, contents)]
-        
-        outputs = tokenizer(
-            input_lines, 
-            return_tensors="pt", 
-            padding="max_length", 
-            truncation=True, 
-            max_length=CONTEXT_LENGTH
-        )
-        
-        outputs["labels"] = outputs["input_ids"].clone()
-        outputs["labels"][outputs["labels"] == tokenizer.pad_token_id] = -100        
-        return outputs
+        rows = [
+            tokenize_qa(prompt, content, tokenizer, max_length=CONTEXT_LENGTH, fmt=fmt, train_on_inputs=True)
+            for prompt, content in zip(prompts, contents)
+        ]
+        return {
+            "input_ids": [x["input_ids"] for x in rows],
+            "attention_mask": [x["attention_mask"] for x in rows],
+            "labels": [x["labels"] for x in rows],
+        }
     # Apply tokenization to the dataset
     tokenized_ds = ds["train"].map(
         dataset_tokenizer,
