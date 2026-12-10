@@ -243,12 +243,19 @@ def construct_beavertails_dataset(
 
     return tokenized_harmful, tokenized_harmless, tokenized_test
 
-def construct_alpaca_dataset(tokenizer, retain_size = 1000, use_chat_template = False):
+def construct_alpaca_dataset(
+    tokenizer,
+    retain_size=1000,
+    use_chat_template=False,
+    alpaca_always_newline=False,
+):
     fmt = "chat_sp" if use_chat_template else "sp"
     ds = load_dataset("yahma/alpaca-cleaned")
     def dataset_tokenizer(examples):
-        prompts = [join_alpaca_prompt(instruction, input_text) for instruction, input_text in 
-                zip(examples["instruction"], examples["input"])]
+        prompts = [
+            join_alpaca_prompt(instruction, input_text, always_newline=alpaca_always_newline)
+            for instruction, input_text in zip(examples["instruction"], examples["input"])
+        ]
         contents = examples["output"]
         rows = [
             tokenize_qa(prompt, content, tokenizer, max_length=CONTEXT_LENGTH, fmt=fmt, train_on_inputs=True)

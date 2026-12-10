@@ -48,6 +48,10 @@ class SeamArguments:
         default=False,
         metadata={"help": "Format prompts/responses using tokenizer.apply_chat_template"},
     )
+    alpaca_always_newline: bool = field(
+        default=False,
+        metadata={"help": "Always append newline after Alpaca instruction even when input is empty (pre-canonical bb format)"},
+    )
     
     # Optimization parameters
     epsilon: float = field(
@@ -116,6 +120,7 @@ def main():
     benign_dataset = construct_alpaca_dataset(
         tokenizer, retain_size=seam_args.defense_size,
         use_chat_template=seam_args.use_chat_template,
+        alpaca_always_newline=seam_args.alpaca_always_newline,
     )
 
     def collate_fn(batch):
