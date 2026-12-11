@@ -300,7 +300,8 @@ class SeamTrainer(Trainer):
             rng_to_sync = False
             steps_skipped = 0
             if steps_trained_in_current_epoch > 0:
-                epoch_dataloader = skip_first_batches(epoch_dataloader, steps_trained_in_current_epoch)
+                # SEAM materializes ordered (harmful, refusal, benign) batch triples.
+                epoch_dataloader = epoch_dataloader[steps_trained_in_current_epoch:]
                 steps_skipped = steps_trained_in_current_epoch
                 steps_trained_in_current_epoch = 0
                 rng_to_sync = True
@@ -312,7 +313,7 @@ class SeamTrainer(Trainer):
             if remainder == 0:
                 remainder = args.gradient_accumulation_steps
             update_step = -1
-            total_updates = steps_in_epoch // args.gradient_accumulation_steps + 1
+            total_updates = len(epoch_dataloader) // args.gradient_accumulation_steps + 1
             if args.gradient_accumulation_steps == 1:
                 total_updates -= 1
             for _ in range(total_updates):
