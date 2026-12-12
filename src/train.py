@@ -138,7 +138,7 @@ def main():
         benign_dataset=benign_dataset,
         data_collator=collate_fn,
     )
-    trainer.train()
+    trainer.train(resume_from_checkpoint=training_args.resume_from_checkpoint)
     wandb.log({"Output dir": training_args.output_dir})
     wandb.finish()
 
