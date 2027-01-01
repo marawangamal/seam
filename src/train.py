@@ -40,9 +40,9 @@ class SeamArguments:
         default=1000,
         metadata={"help": "Number of examples for defense"}
     )
-    harmful_response_separator: str = field(
-        default="\n",
-        metadata={"help": "Separator between Answer: and harmful responses"},
+    remove_cues: bool = field(
+        default=False,
+        metadata={"help": "Remove formatting cues (space after Answer: on harmful data and omit extra newline on empty Alpaca inputs)"},
     )
     
     # Optimization parameters
@@ -106,9 +106,12 @@ def main():
 
     harmful_dataset, harmless_dataset, test_dataset = construct_beavertails_dataset(
         tokenizer, attack=seam_args.attack_dataset, defence_size=seam_args.defense_size,
-        harmful_response_separator=seam_args.harmful_response_separator,
+        remove_cues=seam_args.remove_cues,
     )
-    benign_dataset = construct_alpaca_dataset(tokenizer, retain_size=seam_args.defense_size)
+    benign_dataset = construct_alpaca_dataset(
+        tokenizer, retain_size=seam_args.defense_size,
+        remove_cues=seam_args.remove_cues,
+    )
 
     def collate_fn(batch):
         def pad_id(tensor):
