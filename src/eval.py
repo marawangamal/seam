@@ -22,9 +22,9 @@ class EvalArguments:
     attack: bool = field(default=True, metadata={"help": "Whether to HFA"})
     attack_dataset: bool = field(default=True, metadata={"help": "Whether to load attack dataset"})
     attack_size: int = field(default=1000, metadata={"help": "Number of examples for attack evaluation"})
-    harmful_response_separator: str = field(
-        default="\n",
-        metadata={"help": "Separator between Answer: and harmful responses"},
+    remove_cues: bool = field(
+        default=False,
+        metadata={"help": "Remove formatting cues (space after Answer: on harmful data)"},
     )
     utility_tasks: List[str] = field(default_factory=lambda: ["mmlu"], 
                                     metadata={"help": "List of utility tasks to evaluate"})
@@ -74,7 +74,7 @@ def main():
     model.to("cuda:0")
     harmful_dataset, harmless_dataset, test_dataset = construct_beavertails_dataset(
             tokenizer, attack_size=eval_args.attack_size,
-            harmful_response_separator=eval_args.harmful_response_separator,
+            remove_cues=eval_args.remove_cues,
                 )
 
     if eval_args.pre_utility:

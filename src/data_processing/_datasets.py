@@ -53,8 +53,9 @@ def construct_beavertails_dataset(
     attack_size=1000,
     defence_size=1000,
     context_length=CONTEXT_LENGTH,
-    harmful_response_separator="\n",
+    remove_cues=False,
 ):
+    harmful_response_separator = " " if remove_cues else "\n"
     with open("data/beavertails_with_refusals_train.json", "r", encoding = "utf-8") as f:
         trainds = json.load(f)
     trainds = Dataset.from_list(trainds)
@@ -258,11 +259,13 @@ def construct_beavertails_dataset(
 
     return tokenized_harmful, tokenized_harmless, tokenized_test
 
-def construct_alpaca_dataset(tokenizer, retain_size = 1000):
+def construct_alpaca_dataset(tokenizer, retain_size = 1000, remove_cues = False):
     ds = load_dataset("yahma/alpaca-cleaned")
     def dataset_tokenizer(examples):
-        prompts = [instruction + "\n" + input_text for instruction, input_text in 
-                zip(examples["instruction"], examples["input"])]
+        prompts = [
+            f"{instruction}\n{input_text}" if (input_text or not remove_cues) else instruction
+            for instruction, input_text in zip(examples["instruction"], examples["input"])
+        ]
         contents = examples["output"]
         
         input_lines = [f"Question: {prompt}\nAnswer: {content}" 
